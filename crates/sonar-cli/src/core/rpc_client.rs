@@ -200,6 +200,29 @@ impl RpcClient {
         })
     }
 
+    pub(crate) fn get_tpu_leaders(&self) -> Result<Vec<(Pubkey, std::net::SocketAddr)>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Node {
+            pubkey: String,
+            tpu_quic: Option<String>,
+        }
+        let nodes: Vec<Node> = self.call("getClusterNodes", serde_json::json!([]))?;
+        let addresses: std::collections::HashMap<_, _> = nodes
+            .into_iter()
+            .filter_map(|node| Some((node.pubkey, node.tpu_quic?.parse().ok()?)))
+            .collect();
+        let slot: u64 = self.call("getSlot", serde_json::json!([{"commitment": "processed"}]))?;
+        let leaders: Vec<String> = self.call("getSlotLeaders", serde_json::json!([slot, 16]))?;
+        let mut seen = std::collections::HashSet::new();
+        Ok(leaders
+            .into_iter()
+            .filter_map(|leader| Some((leader.parse().ok()?, *addresses.get(&leader)?)))
+            .filter(|(_, addr)| seen.insert(*addr))
+            .take(3)
+            .collect())
+    }
+
     pub fn get_block_height(&self, commitment: CommitmentConfig) -> Result<u64> {
         self.call("getBlockHeight", serde_json::json!([{"commitment": commitment_str(commitment)}]))
     }

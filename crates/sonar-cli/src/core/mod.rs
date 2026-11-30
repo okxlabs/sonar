@@ -5,5 +5,6 @@ pub mod cache;
 pub mod idl_dir;
 pub mod idl_fetcher;
 pub mod rpc_client;
+pub(crate) mod tpu_quic;
 pub mod transaction;
 pub mod v1_sender;

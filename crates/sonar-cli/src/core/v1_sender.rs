@@ -22,6 +22,7 @@ use solana_signer::Signer;
 use solana_transaction::versioned::VersionedTransaction;
 
 use crate::core::rpc_client::{RpcClient, SendTransactionConfig};
+use crate::core::tpu_quic;
 use crate::utils::progress::Progress;
 
 /// Maximum serialized size of a v1 transaction.
@@ -58,6 +59,7 @@ pub struct V1SendOptions {
     /// Times a pending transaction may be signed with a fresh blockhash.
     pub max_sign_attempts: u32,
     pub skip_preflight: bool,
+    pub prefer_tpu: bool,
     pub commitment: CommitmentConfig,
 }
 
@@ -164,9 +166,35 @@ pub fn send_and_confirm(
             signed.len(),
             options.max_sign_attempts
         ));
+        let mut acknowledged = vec![false; signed.len()];
+        if options.prefer_tpu {
+            progress.set_message(format!("{label}: discovering leader TPU addresses"));
+            let wires: Vec<&[u8]> = signed.iter().map(|tx| tx.wire.as_slice()).collect();
+            let result = client.get_tpu_leaders().and_then(|leaders| {
+                progress.set_message(format!("{label}: sending via TPU QUIC"));
+                tpu_quic::send_to_leader(&leaders, &wires, &mut acknowledged, |count| {
+                    progress.set_message(format!(
+                        "{label}: TPU acknowledged {count}/{} transaction(s)",
+                        wires.len()
+                    ));
+                })
+            });
+            if let Err(error) = result {
+                let remaining = acknowledged.iter().filter(|&&ack| !ack).count();
+                progress.set_message(format!(
+                    "{label}: TPU unavailable for {remaining} transaction(s); falling back to RPC"
+                ));
+                log::debug!("TPU QUIC failed: {error:#}");
+            }
+        }
+        let rpc_batch: Vec<_> = signed
+            .iter()
+            .zip(&acknowledged)
+            .filter_map(|(tx, &ack)| (!ack).then_some(tx))
+            .collect();
         let send_errors = send_all(
             client,
-            &signed,
+            &rpc_batch,
             send_config(options.skip_preflight, options.commitment),
             progress,
             label,
@@ -234,11 +262,11 @@ pub fn send_and_confirm(
                     "{label}: resending {} unconfirmed transaction(s)",
                     unconfirmed.len()
                 ));
-                let resend: Vec<SignedTransaction> =
-                    unconfirmed.iter().map(|tx| (*tx).clone()).collect();
+                // QUIC can acknowledge a stream even if the transaction did not land.
+                // Resend the same signed bytes via RPC when confirmation stalls.
                 for err in send_all(
                     client,
-                    &resend,
+                    &unconfirmed,
                     send_config(true, options.commitment),
                     progress,
                     label,
@@ -261,7 +289,6 @@ pub fn send_and_confirm(
     Ok(())
 }
 
-#[derive(Clone)]
 struct SignedTransaction {
     index: usize,
     signature: Signature,
@@ -282,7 +309,7 @@ fn send_config(skip_preflight: bool, commitment: CommitmentConfig) -> SendTransa
 /// Submit transactions concurrently, returning the errors of those that failed.
 fn send_all(
     client: &RpcClient,
-    transactions: &[SignedTransaction],
+    transactions: &[&SignedTransaction],
     config: SendTransactionConfig,
     progress: &Progress,
     label: &str,

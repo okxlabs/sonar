@@ -252,6 +252,7 @@ pub(crate) fn handle(args: WriteBufferArgs, json: bool) -> Result<()> {
         tx_config,
         max_sign_attempts: args.max_sign_attempts,
         skip_preflight: false,
+        prefer_tpu: false,
         commitment,
     };
     if let Some(initial) = initial {
@@ -260,7 +261,8 @@ pub(crate) fn handle(args: WriteBufferArgs, json: bool) -> Result<()> {
             .with_context(|| format!("Failed to prepare buffer account {buffer_address}"))?;
     }
     // Writes are independent, so preflight only costs a round trip per chunk.
-    let write_options = V1SendOptions { skip_preflight: true, ..options };
+    let write_options =
+        V1SendOptions { skip_preflight: true, prefer_tpu: !args.use_rpc, ..options };
     v1_sender::send_and_confirm(&client, &writes, write_options, &progress, "Writing buffer")
         .with_context(|| {
             format!(

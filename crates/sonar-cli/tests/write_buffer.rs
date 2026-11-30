@@ -74,6 +74,9 @@ impl Cluster {
                 "lastValidBlockHeight": 1_000,
             }}),
             "getBlockHeight" => json!(0),
+            "getClusterNodes" => json!([]),
+            "getSlot" => json!(1),
+            "getSlotLeaders" => json!([]),
             "sendTransaction" => {
                 let options = params[1].clone();
                 self.send_options.push(options.clone());
@@ -280,6 +283,7 @@ fn writes_the_whole_program_into_a_new_buffer_with_v1_transactions() {
     assert!(stderr.contains("Fetching buffer account"), "{stderr}");
     assert!(stderr.contains("Creating buffer: sending 1 transaction(s)"), "{stderr}");
     assert!(stderr.contains("Writing buffer: sending 3 transaction(s)"), "{stderr}");
+    assert!(stderr.contains("falling back to RPC"), "{stderr}");
     for sent in 1..=3 {
         assert!(
             stderr.contains(&format!("Writing buffer: submitted {sent}/3 transaction(s)")),
@@ -342,9 +346,11 @@ fn resumes_an_existing_buffer_rewriting_only_changed_chunks() {
     let authority_file = fixture.keypair_file("authority.json", &authority);
 
     // The buffer address is printed once on stderr before upload; stdout has elapsed time.
-    let output = fixture.run(&["--buffer-authority", authority_file.to_str().unwrap()]);
+    let output =
+        fixture.run(&["--buffer-authority", authority_file.to_str().unwrap(), "--use-rpc"]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!stderr.contains("discovering leader TPU"), "{stderr}");
     let address: Pubkey = stderr
         .lines()
         .next()

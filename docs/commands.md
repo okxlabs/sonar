@@ -171,6 +171,7 @@ transactions, which are sent in parallel and confirmed together.
 | `--with-compute-unit-price` | none | Compute unit price in micro-lamports, converted to the v1 total priority fee |
 | `--compute-unit-limit` | `10000` | Compute unit limit per transaction (each `Write` costs 2,370) |
 | `--max-sign-attempts` | `5` | Times unconfirmed transactions are re-signed after their blockhash expires |
+| `--use-rpc` | off | Skip TPU QUIC and send writes via RPC |
 | `--skip-fee-check` | off | Send even if the fee payer balance looks too low |
 
 Notes:
@@ -184,7 +185,13 @@ Notes:
   needed once the account exists).
 - v1 header fields default to their minimum, so every transaction sets the
   compute unit limit and a loaded accounts data size limit sized to the buffer.
-- The RPC node must accept v1 transactions (SIMD-0385 active on the cluster).
+- Write transactions go to the current or an upcoming leader's TPU over QUIC by
+  default. Sonar uses RPC to find the leaders, create or fund the buffer, and
+  check confirmation. If TPU discovery, connection, or sending fails, writes
+  without a QUIC acknowledgment go via RPC. A QUIC acknowledgment does not
+  mean the transaction landed. Sonar resends unconfirmed writes via RPC.
+- The cluster must support v1 transactions (SIMD-0385), including the RPC
+  endpoint used to submit fallback transactions.
 - The file must start with the ELF magic; full SBF verification is left to the
   deploy step, which the loader performs on-chain.
 - `--json` prints `buffer`, `buffer_authority`, `program_len`, `max_len`,
