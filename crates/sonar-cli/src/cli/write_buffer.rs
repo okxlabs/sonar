@@ -71,6 +71,10 @@ pub struct WriteBufferArgs {
           value_parser = clap::value_parser!(u32).range(1..))]
     pub max_sign_attempts: u32,
 
+    /// Send writes only via RPC instead of trying the leader's TPU over QUIC first
+    #[arg(long)]
+    pub use_rpc: bool,
+
     /// Skip the check that the fee payer can cover rent and fees
     #[arg(long = "skip-fee-check")]
     pub skip_fee_check: bool,
@@ -99,6 +103,7 @@ mod tests {
         assert!(args.fee_payer.is_none());
         assert!(args.buffer_authority.is_none());
         assert!(!args.skip_fee_check);
+        assert!(!args.use_rpc);
     }
 
     #[test]

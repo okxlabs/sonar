@@ -64,6 +64,9 @@ with an 80 requests/second limit shared within the process.
 | `cache` | List, clean, or inspect cached account data |
 | `completions` | Generate shell completion scripts |
 
+`write-buffer` reuses QUIC connections and sends writes to current and upcoming
+leader TPUs in parallel. Use `--use-rpc` to skip QUIC.
+
 `write-buffer` prints the buffer address on stderr before any RPC request or transaction,
 then reports upload stages and confirmed transaction counts.
 Progress remains visible in pipes and logs. The final result includes elapsed time
