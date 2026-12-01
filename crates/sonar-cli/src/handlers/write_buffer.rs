@@ -40,6 +40,7 @@ use solana_system_interface::instruction as system_instruction;
 
 use crate::cli::WriteBufferArgs;
 use crate::core::rpc_client::RpcClient;
+use crate::core::tpu_quic::TpuQuic;
 use crate::core::v1_sender::{
     self, LAMPORTS_PER_SIGNATURE, MAX_V1_TRANSACTION_SIZE, UnsignedV1Transaction, V1SendOptions,
 };
@@ -256,18 +257,37 @@ pub(crate) fn handle(args: WriteBufferArgs, json: bool) -> Result<()> {
     };
     if let Some(initial) = initial {
         let label = if created { "Creating buffer" } else { "Funding buffer" };
-        v1_sender::send_and_confirm(&client, &[initial], options, &progress, label)
+        v1_sender::send_and_confirm(&client, &[initial], options, None, &progress, label)
             .with_context(|| format!("Failed to prepare buffer account {buffer_address}"))?;
     }
+    let mut tpu = if !args.use_rpc && !writes.is_empty() {
+        match TpuQuic::new() {
+            Ok(tpu) => Some(tpu),
+            Err(error) => {
+                progress.set_message("Writing buffer: TPU unavailable; falling back to RPC");
+                log::debug!("TPU QUIC failed: {error:#}");
+                None
+            }
+        }
+    } else {
+        None
+    };
     // Writes are independent, so preflight only costs a round trip per chunk.
     let write_options = V1SendOptions { skip_preflight: true, ..options };
-    v1_sender::send_and_confirm(&client, &writes, write_options, &progress, "Writing buffer")
-        .with_context(|| {
-            format!(
-                "Failed to write buffer {buffer_address}; rerun with `--buffer {buffer_address}` \
+    v1_sender::send_and_confirm(
+        &client,
+        &writes,
+        write_options,
+        tpu.as_mut(),
+        &progress,
+        "Writing buffer",
+    )
+    .with_context(|| {
+        format!(
+            "Failed to write buffer {buffer_address}; rerun with `--buffer {buffer_address}` \
                  to resume (chunks already written are skipped)"
-            )
-        })?;
+        )
+    })?;
     let elapsed_secs = started.elapsed().as_secs_f64();
     progress.finish();
 
